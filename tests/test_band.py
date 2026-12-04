@@ -26,7 +26,7 @@ class BandTest(unittest.TestCase):
         self.assertEqual([r["band"] for r in rows], ["judgement", "avoid"])
 
     def test_fallback(self):
-        self.assertEqual([band(s) for s in ("valid", "no_reply", "catchall")], ["safe", "avoid", "judgement"])
+        self.assertEqual([band(s) for s in ("valid", "no_reply", "catchall", "risky_legacy")], ["safe", "avoid", "judgement", "judgement"])
 
 
 if __name__ == "__main__":
