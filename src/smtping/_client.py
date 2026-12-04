@@ -17,7 +17,7 @@ from ._errors import (
     error_for,
 )
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
 SAFE = ("valid", "alias", "valid_catchall")
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
