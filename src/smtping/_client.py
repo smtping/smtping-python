@@ -17,7 +17,7 @@ from ._errors import (
     error_for,
 )
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
 SAFE = ("valid", "alias", "valid_catchall")
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
@@ -82,6 +82,18 @@ def _retry_after(res: httpx.Response, attempt: int) -> float:
     except ValueError:
         pass
     return _backoff(attempt)
+
+
+def _required(value: str, what: str) -> str:
+    v = str(value or "").strip()
+    if not v:
+        raise ValidationError(f"{what} is required")
+    return v
+
+
+def _catchall_body(domain_or_email: str) -> Dict[str, str]:
+    v = _required(domain_or_email, "Domain or email")
+    return {"email": v} if "@" in v else {"domain": v}
 
 
 def _results_list(r: Any) -> List[Result]:
@@ -191,6 +203,20 @@ class Smtping(_Base):
         e = str(email or "").strip()
         r = self.request("POST", f"/checks/{check_type}", {"email": e}) or {}
         return {"email": e, "check": check_type, **r}
+
+    def verify_offline(self, email: str) -> Result:
+        """Checks an address against the lists and earlier verdicts, without SMTP.
+
+        1 credit for a reject or a history verdict, 0 for unknown.
+        """
+        return self.request("POST", "/verify/offline", {"email": _required(email, "Email")})
+
+    def check_catchall(self, domain_or_email: str) -> Result:
+        """Checks whether a domain accepts every address. An email is reduced to its domain by the API.
+
+        1 credit for a new answer, 0 when cached or unknown.
+        """
+        return self.request("POST", "/checks/catchall", _catchall_body(domain_or_email))
 
     def credits(self) -> Result:
         return self.request("GET", "/credits")
@@ -311,6 +337,20 @@ class AsyncSmtping(_Base):
         e = str(email or "").strip()
         r = await self.request("POST", f"/checks/{check_type}", {"email": e}) or {}
         return {"email": e, "check": check_type, **r}
+
+    async def verify_offline(self, email: str) -> Result:
+        """Checks an address against the lists and earlier verdicts, without SMTP.
+
+        1 credit for a reject or a history verdict, 0 for unknown.
+        """
+        return await self.request("POST", "/verify/offline", {"email": _required(email, "Email")})
+
+    async def check_catchall(self, domain_or_email: str) -> Result:
+        """Checks whether a domain accepts every address. An email is reduced to its domain by the API.
+
+        1 credit for a new answer, 0 when cached or unknown.
+        """
+        return await self.request("POST", "/checks/catchall", _catchall_body(domain_or_email))
 
     async def credits(self) -> Result:
         return await self.request("GET", "/credits")

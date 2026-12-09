@@ -64,6 +64,30 @@ client.check("spamtrap", "jane@example.com")
 # also: "disposable", "spambot", "complainer"
 ```
 
+## Offline check
+
+Checks one address against the threat lists and earlier verdicts, without an SMTP connection.
+
+```python
+r = client.verify_offline("jane@example.com")
+print(r["status"], r["reasons"], r["source"])  # reject ['spamtrap'] lists
+```
+
+`status` is `reject`, an earlier verdict (with `verifiedAt`), or `unknown`. Credits: 1 for a reject or an earlier verdict, 0 for unknown.
+
+## Catch-all check
+
+Pass a domain, or an email (only its domain is checked).
+
+```python
+r = client.check_catchall("example.com")
+print(r["result"], r["matched"])  # catchall True
+```
+
+`result` is `catchall`, `not_catchall` or `unknown`. Credits: 1 for a new answer, 0 when cached or unknown.
+
+The responses of `verify_offline` and `check_catchall` are returned as the API sends them, without a `band` field. Both methods also exist on `AsyncSmtping`.
+
 ## Credits
 
 ```python
