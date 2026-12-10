@@ -113,6 +113,23 @@ def _list_params(status: Optional[str], page: int, page_size: int) -> Dict[str, 
     return params
 
 
+def _with_cancelled(job: Any) -> Result:
+    job = job if isinstance(job, dict) else {}
+    job.setdefault("cancelled", False)
+    return job
+
+
+def _list_page(r: Any) -> Result:
+    r = r or {}
+    if isinstance(r, dict) and isinstance(r.get("items"), list):
+        r["items"] = [_with_cancelled(x) for x in r["items"]]
+    return r
+
+
+def _job_path(job_id: str) -> str:
+    return f"/verify/bulk/{quote(_required(job_id, 'Job id'), safe='')}"
+
+
 def _results_list(r: Any) -> List[Result]:
     rows = r if isinstance(r, list) else (r or {}).get("results", []) if isinstance(r, dict) else []
     return [_with_band(x) for x in rows]
@@ -241,7 +258,18 @@ class Smtping(_Base):
         status: None (all), "running", "queued", "succeeded" or "failed".
         Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
         """
-        return self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)) or {}
+        return _list_page(self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
+
+    def cancel_bulk_job(self, job_id: str) -> Result:
+        """Cancels a bulk job. What is spent stays spent.
+
+        A job that never started closes at once with no charge. A running job stops at its next stop point:
+        the addresses already checked are delivered (and charged), the rest come back as unknown (free).
+        Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
+        A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        """
+        r = self.request("POST", f"{_job_path(job_id)}/cancel") or {}
+        return _with_cancelled({"jobId": job_id, **r})
 
     def credits(self) -> Result:
         return self.request("GET", "/credits")
@@ -261,9 +289,13 @@ class _Bulk:
         """Same as client.list_bulk_jobs."""
         return self._c.list_bulk_jobs(status, page, page_size)
 
+    def cancel(self, job_id: str) -> Result:
+        """Same as client.cancel_bulk_job."""
+        return self._c.cancel_bulk_job(job_id)
+
     def get(self, job_id: str) -> Result:
         r = self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}") or {}
-        return {"jobId": job_id, **r}
+        return _with_cancelled({"jobId": job_id, **r})
 
     def results(self, job_id: str) -> List[Result]:
         return _results_list(self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}/result"))
@@ -387,7 +419,18 @@ class AsyncSmtping(_Base):
         status: None (all), "running", "queued", "succeeded" or "failed".
         Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
         """
-        return await self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)) or {}
+        return _list_page(await self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
+
+    async def cancel_bulk_job(self, job_id: str) -> Result:
+        """Cancels a bulk job. What is spent stays spent.
+
+        A job that never started closes at once with no charge. A running job stops at its next stop point:
+        the addresses already checked are delivered (and charged), the rest come back as unknown (free).
+        Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
+        A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        """
+        r = await self.request("POST", f"{_job_path(job_id)}/cancel") or {}
+        return _with_cancelled({"jobId": job_id, **r})
 
     async def credits(self) -> Result:
         return await self.request("GET", "/credits")
@@ -407,9 +450,13 @@ class _AsyncBulk:
         """Same as client.list_bulk_jobs."""
         return await self._c.list_bulk_jobs(status, page, page_size)
 
+    async def cancel(self, job_id: str) -> Result:
+        """Same as client.cancel_bulk_job."""
+        return await self._c.cancel_bulk_job(job_id)
+
     async def get(self, job_id: str) -> Result:
         r = await self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}") or {}
-        return {"jobId": job_id, **r}
+        return _with_cancelled({"jobId": job_id, **r})
 
     async def results(self, job_id: str) -> List[Result]:
         return _results_list(await self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}/result"))

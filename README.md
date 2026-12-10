@@ -72,6 +72,15 @@ for job in page["items"]:
 
 `client.bulk.get(job_id)` returns the same fields plus `summary`. While the job is processing, `summary` holds the counts so far; once it has succeeded, the final counts. `queuePosition` is set only while the job is queued (1 means next to start). `totalEmails` and `remainingEmails` are `None` for older jobs, and `fileName` is `None` for API jobs.
 
+## Cancel a bulk job
+
+```python
+r = client.cancel_bulk_job(job_id)  # or client.bulk.cancel(job_id)
+print(r["status"], r["cancelled"], r["message"])
+```
+
+What is spent stays spent. A job that never started closes at once with no charge. A running job delivers the addresses already checked (charged) and returns the rest as unknown (free). Calling it again gives the same answer. A job that has already finished raises `SmtpingError` with `status` 409 and `body["code"] == "already_finished"`. `client.bulk.get(job_id)` and each item of `list_bulk_jobs` carry `cancelled` (`False` for a job that finished in full).
+
 ## Threat list checks
 
 ```python
