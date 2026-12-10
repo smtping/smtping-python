@@ -71,6 +71,11 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(rec.calls, [("GET", "/api/v1/verify/bulk", {"status": "queued", "page": "1", "pageSize": "20"})])
         self.assertEqual(r, PAGE_OUT)
 
+    def test_bulk_list_preparing(self):
+        c, rec = self.client(PAGE)
+        c.list_bulk_jobs(status="preparing")
+        self.assertEqual(rec.calls, [("GET", "/api/v1/verify/bulk", {"status": "preparing", "page": "1", "pageSize": "20"})])
+
     def test_list_parses_page(self):
         c, _ = self.client(PAGE)
         r = c.list_bulk_jobs()
@@ -92,7 +97,7 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(rec.calls, [])
 
     def test_status_new_fields(self):
-        body = {**STATUS, "status": "Queued", "queuePosition": 2, "source": "dashboard", "fileName": "leads.csv",
+        body = {**STATUS, "status": "Preparing", "queuePosition": 2, "source": "dashboard", "fileName": "leads.csv",
                 "startedAt": None, "processedEmails": 0, "remainingEmails": 1000}
         c, rec = self.client(body)
         st = c.bulk.get("job-1")

@@ -23,7 +23,10 @@ SAFE = ("valid", "alias", "valid_catchall")
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
 BANDS = ("safe", "avoid", "judgement")
 CHECKS = ("spamtrap", "disposable", "spambot", "complainer")
-JOB_STATUSES = ("running", "queued", "succeeded", "failed")
+# Filter values for list_bulk_jobs. "queued" (deprecated) is still accepted and sent as is: the server reads it
+# as "preparing".
+JOB_STATUSES = ("running", "preparing", "succeeded", "failed")
+_DEPRECATED_JOB_STATUSES = ("queued",)
 BULK_MAX = 100_000
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -101,7 +104,7 @@ def _list_params(status: Optional[str], page: int, page_size: int) -> Dict[str, 
     params: Dict[str, Any] = {}
     if status is not None:
         st = str(status).strip().lower()
-        if st not in JOB_STATUSES:
+        if st not in JOB_STATUSES and st not in _DEPRECATED_JOB_STATUSES:
             raise ValidationError(f"Unknown status '{status}'. Use one of: {', '.join(JOB_STATUSES)}")
         params["status"] = st
     if not isinstance(page, int) or page < 1:
@@ -255,7 +258,8 @@ class Smtping(_Base):
     def list_bulk_jobs(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
         """Lists the account's bulk jobs, newest first, from every source (dashboard, API, integrations).
 
-        status: None (all), "running", "queued", "succeeded" or "failed".
+        status: None (all), "running", "preparing", "succeeded" or "failed" ("queued" still works, deprecated).
+        Job status values: Preparing, Paused, Processing, Succeeded or Failed.
         Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
         """
         return _list_page(self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
@@ -267,6 +271,7 @@ class Smtping(_Base):
         the addresses already checked are delivered (and charged), the rest come back as unknown (free).
         Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
         A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        A team member without the admin role gets AuthenticationError (a SmtpingError) with status 403 and body["code"] == "team_role_forbidden".
         """
         r = self.request("POST", f"{_job_path(job_id)}/cancel") or {}
         return _with_cancelled({"jobId": job_id, **r})
@@ -416,7 +421,8 @@ class AsyncSmtping(_Base):
     async def list_bulk_jobs(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
         """Lists the account's bulk jobs, newest first, from every source (dashboard, API, integrations).
 
-        status: None (all), "running", "queued", "succeeded" or "failed".
+        status: None (all), "running", "preparing", "succeeded" or "failed" ("queued" still works, deprecated).
+        Job status values: Preparing, Paused, Processing, Succeeded or Failed.
         Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
         """
         return _list_page(await self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
@@ -428,6 +434,7 @@ class AsyncSmtping(_Base):
         the addresses already checked are delivered (and charged), the rest come back as unknown (free).
         Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
         A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        A team member without the admin role gets AuthenticationError (a SmtpingError) with status 403 and body["code"] == "team_role_forbidden".
         """
         r = await self.request("POST", f"{_job_path(job_id)}/cancel") or {}
         return _with_cancelled({"jobId": job_id, **r})
