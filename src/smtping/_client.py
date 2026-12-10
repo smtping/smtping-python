@@ -17,12 +17,16 @@ from ._errors import (
     error_for,
 )
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
 SAFE = ("valid", "alias", "valid_catchall")
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
 BANDS = ("safe", "avoid", "judgement")
 CHECKS = ("spamtrap", "disposable", "spambot", "complainer")
+# Filter values for list_bulk_jobs. "queued" (deprecated) is still accepted and sent as is: the server reads it
+# as "preparing".
+JOB_STATUSES = ("running", "preparing", "succeeded", "failed")
+_DEPRECATED_JOB_STATUSES = ("queued",)
 BULK_MAX = 100_000
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -96,6 +100,39 @@ def _catchall_body(domain_or_email: str) -> Dict[str, str]:
     return {"email": v} if "@" in v else {"domain": v}
 
 
+def _list_params(status: Optional[str], page: int, page_size: int) -> Dict[str, Any]:
+    params: Dict[str, Any] = {}
+    if status is not None:
+        st = str(status).strip().lower()
+        if st not in JOB_STATUSES and st not in _DEPRECATED_JOB_STATUSES:
+            raise ValidationError(f"Unknown status '{status}'. Use one of: {', '.join(JOB_STATUSES)}")
+        params["status"] = st
+    if not isinstance(page, int) or page < 1:
+        raise ValidationError("page must be 1 or more")
+    if not isinstance(page_size, int) or not 1 <= page_size <= 100:
+        raise ValidationError("page_size must be between 1 and 100")
+    params["page"] = page
+    params["pageSize"] = page_size
+    return params
+
+
+def _with_cancelled(job: Any) -> Result:
+    job = job if isinstance(job, dict) else {}
+    job.setdefault("cancelled", False)
+    return job
+
+
+def _list_page(r: Any) -> Result:
+    r = r or {}
+    if isinstance(r, dict) and isinstance(r.get("items"), list):
+        r["items"] = [_with_cancelled(x) for x in r["items"]]
+    return r
+
+
+def _job_path(job_id: str) -> str:
+    return f"/verify/bulk/{quote(_required(job_id, 'Job id'), safe='')}"
+
+
 def _results_list(r: Any) -> List[Result]:
     rows = r if isinstance(r, list) else (r or {}).get("results", []) if isinstance(r, dict) else []
     return [_with_band(x) for x in rows]
@@ -152,11 +189,11 @@ class Smtping(_Base):
     def __exit__(self, *exc: Any) -> None:
         self.close()
 
-    def request(self, method: str, path: str, json: Any = None) -> Any:
+    def request(self, method: str, path: str, json: Any = None, params: Any = None) -> Any:
         attempt = 0
         while True:
             try:
-                res = self._http.request(method, path, json=json)
+                res = self._http.request(method, path, json=json, params=params)
             except httpx.TimeoutException:
                 attempt += 1
                 if attempt <= self.max_retries:
@@ -218,6 +255,27 @@ class Smtping(_Base):
         """
         return self.request("POST", "/checks/catchall", _catchall_body(domain_or_email))
 
+    def list_bulk_jobs(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
+        """Lists the account's bulk jobs, newest first, from every source (dashboard, API, integrations).
+
+        status: None (all), "running", "preparing", "succeeded" or "failed" ("queued" still works, deprecated).
+        Job status values: Preparing, Paused, Processing, Succeeded or Failed.
+        Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
+        """
+        return _list_page(self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
+
+    def cancel_bulk_job(self, job_id: str) -> Result:
+        """Cancels a bulk job. What is spent stays spent.
+
+        A job that never started closes at once with no charge. A running job stops at its next stop point:
+        the addresses already checked are delivered (and charged), the rest come back as unknown (free).
+        Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
+        A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        A team member without the admin role gets AuthenticationError (a SmtpingError) with status 403 and body["code"] == "team_role_forbidden".
+        """
+        r = self.request("POST", f"{_job_path(job_id)}/cancel") or {}
+        return _with_cancelled({"jobId": job_id, **r})
+
     def credits(self) -> Result:
         return self.request("GET", "/credits")
 
@@ -232,9 +290,17 @@ class _Bulk:
         job.setdefault("totalEmails", len(items))
         return job
 
+    def list(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
+        """Same as client.list_bulk_jobs."""
+        return self._c.list_bulk_jobs(status, page, page_size)
+
+    def cancel(self, job_id: str) -> Result:
+        """Same as client.cancel_bulk_job."""
+        return self._c.cancel_bulk_job(job_id)
+
     def get(self, job_id: str) -> Result:
         r = self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}") or {}
-        return {"jobId": job_id, **r}
+        return _with_cancelled({"jobId": job_id, **r})
 
     def results(self, job_id: str) -> List[Result]:
         return _results_list(self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}/result"))
@@ -287,11 +353,11 @@ class AsyncSmtping(_Base):
     async def __aexit__(self, *exc: Any) -> None:
         await self.aclose()
 
-    async def request(self, method: str, path: str, json: Any = None) -> Any:
+    async def request(self, method: str, path: str, json: Any = None, params: Any = None) -> Any:
         attempt = 0
         while True:
             try:
-                res = await self._http.request(method, path, json=json)
+                res = await self._http.request(method, path, json=json, params=params)
             except httpx.TimeoutException:
                 attempt += 1
                 if attempt <= self.max_retries:
@@ -352,6 +418,27 @@ class AsyncSmtping(_Base):
         """
         return await self.request("POST", "/checks/catchall", _catchall_body(domain_or_email))
 
+    async def list_bulk_jobs(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
+        """Lists the account's bulk jobs, newest first, from every source (dashboard, API, integrations).
+
+        status: None (all), "running", "preparing", "succeeded" or "failed" ("queued" still works, deprecated).
+        Job status values: Preparing, Paused, Processing, Succeeded or Failed.
+        Returns {"page", "pageSize", "totalCount", "totalPages", "items"}. Items have no summary.
+        """
+        return _list_page(await self.request("GET", "/verify/bulk", params=_list_params(status, page, page_size)))
+
+    async def cancel_bulk_job(self, job_id: str) -> Result:
+        """Cancels a bulk job. What is spent stays spent.
+
+        A job that never started closes at once with no charge. A running job stops at its next stop point:
+        the addresses already checked are delivered (and charged), the rest come back as unknown (free).
+        Calling it again returns the same answer. Returns {"jobId", "status", "cancelled", "message"}.
+        A finished job raises SmtpingError with status 409 and body["code"] == "already_finished".
+        A team member without the admin role gets AuthenticationError (a SmtpingError) with status 403 and body["code"] == "team_role_forbidden".
+        """
+        r = await self.request("POST", f"{_job_path(job_id)}/cancel") or {}
+        return _with_cancelled({"jobId": job_id, **r})
+
     async def credits(self) -> Result:
         return await self.request("GET", "/credits")
 
@@ -366,9 +453,17 @@ class _AsyncBulk:
         job.setdefault("totalEmails", len(items))
         return job
 
+    async def list(self, status: Optional[str] = None, page: int = 1, page_size: int = 20) -> Result:
+        """Same as client.list_bulk_jobs."""
+        return await self._c.list_bulk_jobs(status, page, page_size)
+
+    async def cancel(self, job_id: str) -> Result:
+        """Same as client.cancel_bulk_job."""
+        return await self._c.cancel_bulk_job(job_id)
+
     async def get(self, job_id: str) -> Result:
         r = await self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}") or {}
-        return {"jobId": job_id, **r}
+        return _with_cancelled({"jobId": job_id, **r})
 
     async def results(self, job_id: str) -> List[Result]:
         return _results_list(await self._c.request("GET", f"/verify/bulk/{quote(job_id, safe='')}/result"))

@@ -57,6 +57,30 @@ sendable = [r for r in rows if r["band"] == "safe"]
 
 Check a job later with `client.bulk.get(job_id)` and `client.bulk.results(job_id)`.
 
+## Bulk progress / list jobs
+
+Lost the job id, or the list was started from the dashboard or an integration? List the account's jobs, newest first:
+
+```python
+page = client.list_bulk_jobs(status="running")  # or client.bulk.list("running")
+for job in page["items"]:
+    print(job["jobId"], job["source"], job["fileName"])
+    print(f'{job["processedEmails"]} / {job["totalEmails"]} done, {job["remainingEmails"]} left')
+```
+
+`status` is optional: `running`, `preparing`, `succeeded` or `failed` (another value raises `ValidationError`). `queued` is still accepted as an old name for `preparing`, but it is deprecated. Pages use `page` (from 1) and `page_size` (1 to 100, default 20); the response also has `totalCount` and `totalPages`.
+
+`client.bulk.get(job_id)` returns the same fields plus `summary`. While the job is processing, `summary` holds the counts so far; once it has succeeded, the final counts. A job's `status` is `Preparing` (waiting to start), `Paused`, `Processing`, `Succeeded` or `Failed`. `queuePosition` is set only while the job is Preparing (1 means next to start). For a failed job, `errorMessage` is a plain sentence you can show to your customer. `totalEmails` and `remainingEmails` are `None` for older jobs, and `fileName` is `None` for API jobs.
+
+## Cancel a bulk job
+
+```python
+r = client.cancel_bulk_job(job_id)  # or client.bulk.cancel(job_id)
+print(r["status"], r["cancelled"], r["message"])
+```
+
+What is spent stays spent. A job that never started closes at once with no charge. A running job delivers the addresses already checked (charged) and returns the rest as unknown (free). Calling it again gives the same answer. A job that has already finished raises `SmtpingError` with `status` 409 and `body["code"] == "already_finished"`. A team member without the admin role raises `AuthenticationError` (a `SmtpingError`) with `status` 403 and `body["code"] == "team_role_forbidden"`. `client.bulk.get(job_id)` and each item of `list_bulk_jobs` carry `cancelled` (`False` for a job that finished in full).
+
 ## Threat list checks
 
 ```python
