@@ -57,6 +57,21 @@ sendable = [r for r in rows if r["band"] == "safe"]
 
 Check a job later with `client.bulk.get(job_id)` and `client.bulk.results(job_id)`.
 
+## Bulk progress / list jobs
+
+Lost the job id, or the list was started from the dashboard or an integration? List the account's jobs, newest first:
+
+```python
+page = client.list_bulk_jobs(status="running")  # or client.bulk.list("running")
+for job in page["items"]:
+    print(job["jobId"], job["source"], job["fileName"])
+    print(f'{job["processedEmails"]} / {job["totalEmails"]} done, {job["remainingEmails"]} left')
+```
+
+`status` is optional: `running`, `queued`, `succeeded` or `failed` (another value raises `ValidationError`). Pages use `page` (from 1) and `page_size` (1 to 100, default 20); the response also has `totalCount` and `totalPages`.
+
+`client.bulk.get(job_id)` returns the same fields plus `summary`. While the job is processing, `summary` holds the counts so far; once it has succeeded, the final counts. `queuePosition` is set only while the job is queued (1 means next to start). `totalEmails` and `remainingEmails` are `None` for older jobs, and `fileName` is `None` for API jobs.
+
 ## Threat list checks
 
 ```python
