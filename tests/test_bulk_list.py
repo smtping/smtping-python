@@ -26,6 +26,8 @@ ITEM = {
     "errorMessage": None,
 }
 PAGE = {"page": 1, "pageSize": 20, "totalCount": 1, "totalPages": 1, "items": [ITEM]}
+# What the SDK returns: each item gets cancelled (False when the API leaves it out).
+PAGE_OUT = {**PAGE, "items": [{**ITEM, "cancelled": False}]}
 STATUS = {
     **ITEM,
     "summary": {"valid": 300, "invalid": 50, "risky": 50, "unknown": 0, "avoid": 50, "safe": 300, "judgement": 50},
@@ -67,7 +69,7 @@ class SyncTest(unittest.TestCase):
         c, rec = self.client(PAGE)
         r = c.bulk.list("queued")
         self.assertEqual(rec.calls, [("GET", "/api/v1/verify/bulk", {"status": "queued", "page": "1", "pageSize": "20"})])
-        self.assertEqual(r, PAGE)
+        self.assertEqual(r, PAGE_OUT)
 
     def test_list_parses_page(self):
         c, _ = self.client(PAGE)
@@ -127,7 +129,7 @@ class AsyncTest(unittest.TestCase):
 
     def test_list(self):
         r, rec = self.run_with(PAGE, lambda c: c.list_bulk_jobs())
-        self.assertEqual(r, PAGE)
+        self.assertEqual(r, PAGE_OUT)
         self.assertEqual(rec.calls, [("GET", "/api/v1/verify/bulk", {"page": "1", "pageSize": "20"})])
 
     def test_bulk_list_helper(self):
