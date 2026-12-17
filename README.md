@@ -32,9 +32,18 @@ Every result carries a `band` field for simple routing:
 | --- | --- | --- |
 | `safe` | valid, valid_catchall, alias | send |
 | `avoid` | invalid, spamtrap, disposable, blacklisted, complainer, spambot, inbox_full | remove |
-| `judgement` | catch_all, unknown, risky_legacy, role and others | your call |
+| `judgement` | catch_all, risky, risky_legacy, unknown, role and others | your call |
 
 The band comes from the API. If a response has none, it is derived from the status.
+
+Two statuses that are easy to mix up:
+
+- `risky`: We checked this address, but nothing proves that the mailbox exists or not. Send only to people who opened or clicked recently, in small batches. Charged like every verdict. Only unknown is free.
+- `unknown`: We could not check this address this time, for example because its DNS did not answer. Unknown is free: check it again later.
+
+New statuses can be added later. One your version does not know is passed through as is, with the band of the API.
+
+In the `summary` of a bulk job, `risky` is the total of every address that is not valid, invalid or unknown. The `risky` status alone is counted in `riskyBreakdown.riskyVerdict`, and is already part of that total: do not add the two.
 
 ## Verify a list
 

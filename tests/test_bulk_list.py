@@ -30,7 +30,8 @@ PAGE = {"page": 1, "pageSize": 20, "totalCount": 1, "totalPages": 1, "items": [I
 PAGE_OUT = {**PAGE, "items": [{**ITEM, "cancelled": False}]}
 STATUS = {
     **ITEM,
-    "summary": {"valid": 300, "invalid": 50, "risky": 50, "unknown": 0, "avoid": 50, "safe": 300, "judgement": 50},
+    "summary": {"valid": 300, "invalid": 50, "risky": 50, "unknown": 0, "avoid": 50, "safe": 300, "judgement": 50,
+                "riskyBreakdown": {"catchall": 30, "riskyLegacy": 10, "riskyVerdict": 10}},
 }
 
 
