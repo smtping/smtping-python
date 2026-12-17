@@ -25,6 +25,18 @@ class BandTest(unittest.TestCase):
         rows = self.client([{"status": "valid", "band": "judgement"}, {"status": "no_reply"}]).bulk.results("j")
         self.assertEqual([r["band"] for r in rows], ["judgement", "avoid"])
 
+    def test_old_list_with_the_retired_status(self):
+        old = [{"status": "valid_catchall", "band": "safe"}, {"status": "valid_catchall"}, {"status": "valid_catchall", "band": "judgement"}]
+        rows = self.client(old).bulk.results("j")
+        self.assertEqual([(r["status"], r["band"]) for r in rows], [("valid_catchall", "safe"), ("valid_catchall", "safe"), ("valid_catchall", "judgement")])
+
+    def test_catch_all_facts(self):
+        facts = {"email": "a@example.com", "status": "valid", "band": "safe", "catchAllDomain": "yes", "catchAllResolved": True}
+        rows = self.client([facts, {"email": "b@example.com", "status": "valid"}]).bulk.results("j")
+        self.assertEqual(rows[0], facts)
+        self.assertNotIn("catchAllDomain", rows[1])
+        self.assertNotIn("catchAllResolved", rows[1])
+
     def test_fallback(self):
         self.assertEqual([band(s) for s in ("valid", "no_reply", "catchall", "risky_legacy", "risky", "a_future_status", "valid_catchall")], ["safe", "avoid", "judgement", "judgement", "judgement", "judgement", "safe"])
 

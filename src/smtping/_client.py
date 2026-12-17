@@ -19,7 +19,9 @@ from ._errors import (
 
 VERSION = "1.4.0"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
-SAFE = ("valid", "alias", "valid_catchall")
+SAFE = ("valid", "alias")
+# Retired status: only old lists still contain it.
+_RETIRED_SAFE = ("valid_catchall",)
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
 BANDS = ("safe", "avoid", "judgement")
 CHECKS = ("spamtrap", "disposable", "spambot", "complainer")
@@ -35,7 +37,7 @@ Result = Dict[str, Any]
 
 def band(status: str) -> str:
     """Maps a status to 'safe', 'avoid' or 'judgement' (risky, unknown and any status not known here)."""
-    if status in SAFE:
+    if status in SAFE or status in _RETIRED_SAFE:
         return "safe"
     if status in AVOID:
         return "avoid"
