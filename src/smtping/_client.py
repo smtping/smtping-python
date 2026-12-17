@@ -17,7 +17,7 @@ from ._errors import (
     error_for,
 )
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
 SAFE = ("valid", "alias", "valid_catchall")
 AVOID = ("invalid", "spamtrap", "disposable", "blacklisted", "complainer", "spambot", "inbox_full", "no_reply")
@@ -34,7 +34,7 @@ Result = Dict[str, Any]
 
 
 def band(status: str) -> str:
-    """Maps a status to 'safe', 'avoid' or 'judgement'."""
+    """Maps a status to 'safe', 'avoid' or 'judgement' (risky, unknown and any status not known here)."""
     if status in SAFE:
         return "safe"
     if status in AVOID:
