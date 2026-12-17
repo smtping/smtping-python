@@ -30,20 +30,37 @@ Every result carries a `band` field for simple routing:
 
 | band | statuses | action |
 | --- | --- | --- |
-| `safe` | valid, valid_catchall, alias | send |
+| `safe` | valid, alias | send |
 | `avoid` | invalid, spamtrap, disposable, blacklisted, complainer, spambot, inbox_full | remove |
-| `judgement` | catch_all, risky, risky_legacy, unknown, role and others | your call |
+| `judgement` | catchall, risky, risky_legacy, unknown, role and others | your call |
 
 The band comes from the API. If a response has none, it is derived from the status.
 
-Two statuses that are easy to mix up:
+Three statuses that are easy to mix up:
 
+- `catchall`: The domain accepts every address and this one could not be confirmed. Send carefully, in small batches.
 - `risky`: We checked this address, but nothing proves that the mailbox exists or not. Send only to people who opened or clicked recently, in small batches. Charged like every verdict. Only unknown is free.
 - `unknown`: We could not check this address this time, for example because its DNS did not answer. Unknown is free: check it again later.
 
 New statuses can be added later. One your version does not know is passed through as is, with the band of the API.
 
 In the `summary` of a bulk job, `risky` is the total of every address that is not valid, invalid or unknown. The `risky` status alone is counted in `riskyBreakdown.riskyVerdict`, and is already part of that total: do not add the two.
+
+### Catch-all domains
+
+A catch-all domain accepts every address, so most checkers stop there. SMTPing still gives many of these addresses a clear answer, valid or invalid: we call them catch-all resolved. The ones that stay `catchall` could not be confirmed.
+
+```python
+r = client.verify("jane@example.com")
+if r.get("catchAllDomain") is not None:
+    print(r["catchAllDomain"], r.get("catchAllResolved"))  # yes True
+```
+
+- `catchAllDomain`: `yes`, `no` or `unknown`. The domain's mail server accepts every address.
+- `catchAllResolved`: true when the domain is catch-all and the address still got a clear verdict, valid or invalid. Otherwise false.
+- `summary.catchAllResolvedValid` and `summary.catchAllResolvedInvalid`: how many addresses of a bulk job are catch-all resolved. They are already part of the valid and invalid counts: do not add them to a total.
+
+All of them are missing or `None` for old results, and the two counts also while a list runs. That means "not known", not "no" and not 0.
 
 ## Verify a list
 
