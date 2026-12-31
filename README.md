@@ -4,7 +4,7 @@ Official Python SDK for the [SMTPing](https://smtping.com) email verification AP
 
 - Sync and async clients, Python 3.8+
 - Type hints included
-- Automatic retries on rate limits (429) and server errors (5xx)
+- Automatic retries that never create the same list, or charge the same check, twice
 - Bulk jobs up to 100,000 addresses, with polling built in
 
 ## Install
@@ -180,7 +180,7 @@ Classes: `SmtpingError` (base, with `status` and `body`), `AuthenticationError`,
 | `api_key` | `SMTPING_API_KEY` | required |
 | `base_url` | `https://api.smtping.com/api/v1` | |
 | `timeout` | `60.0` | seconds per request |
-| `max_retries` | `3` | network errors, 429, 5xx |
+| `max_retries` | `3` | 429 and 503; for reads also network errors and every 5xx |
 
 ## Command line
 
