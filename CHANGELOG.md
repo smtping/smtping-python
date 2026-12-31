@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+### Fixed
+
+- A list is never created twice. After a cut connection, a timeout or a 500, 502 or 504 error, creating a list (and every request that uses pings) used to be sent again, although the API could already have received it. It is now sent again only when nothing was done: 429, 503, or no connection at all. Reads are retried as before.
+
 ## 1.4.0
 
 ### Added

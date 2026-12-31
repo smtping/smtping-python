@@ -17,7 +17,7 @@ from ._errors import (
     error_for,
 )
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 DEFAULT_BASE_URL = "https://api.smtping.com/api/v1"
 SAFE = ("valid", "alias")
 # Retired status: only old lists still contain it.
@@ -78,6 +78,22 @@ def _parse(res: httpx.Response) -> Any:
         return res.json() if res.content else None
     except ValueError:
         return {"raw": res.text}
+
+
+# Everything but a GET can start a list or use pings: when the answer is lost nobody knows whether the API did the work,
+# so it is sent again only when nothing was done (429, 503, or the connection never opened).
+def _resend(method: str, error: Exception) -> bool:
+    return method.upper() == "GET" or isinstance(error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+
+
+def _resend_status(method: str, status: int) -> bool:
+    return status in (429, 503) or (method.upper() == "GET" and status >= 500)
+
+
+def _unsure(method: str, error: Exception) -> str:
+    if _resend(method, error):
+        return ""
+    return " It was not sent again: the API may have received it. Check your bulk jobs or your balance first."
 
 
 def _retry_after(res: httpx.Response, attempt: int) -> float:
@@ -196,21 +212,21 @@ class Smtping(_Base):
         while True:
             try:
                 res = self._http.request(method, path, json=json, params=params)
-            except httpx.TimeoutException:
+            except httpx.TimeoutException as e:
                 attempt += 1
-                if attempt <= self.max_retries:
+                if _resend(method, e) and attempt <= self.max_retries:
                     time.sleep(_backoff(attempt))
                     continue
-                raise TimeoutError(f"Request timed out after {self.timeout} s")
+                raise TimeoutError(f"Request timed out after {self.timeout} s.{_unsure(method, e)}")
             except httpx.HTTPError as e:
                 attempt += 1
-                if attempt <= self.max_retries:
+                if _resend(method, e) and attempt <= self.max_retries:
                     time.sleep(_backoff(attempt))
                     continue
-                raise SmtpingError(f"Network error: {e}")
+                raise SmtpingError(f"Network error: {e}.{_unsure(method, e)}")
             if res.is_success:
                 return _parse(res)
-            if (res.status_code == 429 or res.status_code >= 500) and attempt < self.max_retries:
+            if _resend_status(method, res.status_code) and attempt < self.max_retries:
                 attempt += 1
                 time.sleep(_retry_after(res, attempt))
                 continue
@@ -360,21 +376,21 @@ class AsyncSmtping(_Base):
         while True:
             try:
                 res = await self._http.request(method, path, json=json, params=params)
-            except httpx.TimeoutException:
+            except httpx.TimeoutException as e:
                 attempt += 1
-                if attempt <= self.max_retries:
+                if _resend(method, e) and attempt <= self.max_retries:
                     await asyncio.sleep(_backoff(attempt))
                     continue
-                raise TimeoutError(f"Request timed out after {self.timeout} s")
+                raise TimeoutError(f"Request timed out after {self.timeout} s.{_unsure(method, e)}")
             except httpx.HTTPError as e:
                 attempt += 1
-                if attempt <= self.max_retries:
+                if _resend(method, e) and attempt <= self.max_retries:
                     await asyncio.sleep(_backoff(attempt))
                     continue
-                raise SmtpingError(f"Network error: {e}")
+                raise SmtpingError(f"Network error: {e}.{_unsure(method, e)}")
             if res.is_success:
                 return _parse(res)
-            if (res.status_code == 429 or res.status_code >= 500) and attempt < self.max_retries:
+            if _resend_status(method, res.status_code) and attempt < self.max_retries:
                 attempt += 1
                 await asyncio.sleep(_retry_after(res, attempt))
                 continue
